@@ -1,5 +1,7 @@
 'Consulte durações de carro com e sem influência do trânsito e compare as estimativas.'
 
+from collections.abc import Mapping, Set
+
 
 def texto(value, max_chars=300):
     if not isinstance(value, str):
@@ -34,7 +36,7 @@ def _url(acao, parametros):
 
 
 def rota(origem, destino, modo="carro", paradas=(), evitar_pedagios=False):
-    if isinstance(paradas, (str, bytes)) or paradas is None:
+    if isinstance(paradas, (str, bytes, Mapping, Set)) or paradas is None:
         raise ValueError("As paradas devem ser uma sequência de endereços.")
     try:
         from itertools import islice
@@ -43,8 +45,10 @@ def rota(origem, destino, modo="carro", paradas=(), evitar_pedagios=False):
         raise ValueError("As paradas devem ser uma sequência de endereços.") from exc
     if len(pontos) > 3 or any("|" in parada for parada in pontos):
         raise ValueError("Use até 3 paradas por link e evite o caractere |.")
-    if modo not in MODOS:
+    if not isinstance(modo, str) or modo not in MODOS:
         raise ValueError(f"Modo desconhecido: {modo}")
+    if type(evitar_pedagios) is not bool:
+        raise ValueError("evitar_pedagios deve ser verdadeiro ou falso.")
     params = {"origin": texto(origem), "destination": texto(destino), "travelmode": MODOS[modo]}
     if pontos:
         params["waypoints"] = "|".join(pontos)
@@ -118,11 +122,20 @@ def run(data):
     if not isinstance(primeira, dict):
         raise ValueError("A primeira rota deve ser um objeto JSON.")
     duracao, estatico = segundos(primeira["duration"]), segundos(primeira["staticDuration"])
-    return {"fonte": fonte, "duracao_segundos": duracao, "base_segundos": estatico,
+    resultado = {"fonte": fonte, "duracao_segundos": duracao, "base_segundos": estatico,
             "diferenca_segundos": round(duracao - estatico, 9),
             "distancia_metros": inteiro(primeira.get("distanceMeters", 0)),
             "calculo_alternativo": resposta.get("fallbackInfo"),
             "google_maps": rota(origem, destino)}
+    diagnostico = data.get("diagnostico", False)
+    if type(diagnostico) is not bool:
+        raise ValueError("diagnostico deve ser booleano.")
+    if diagnostico:
+        percentual = ((duracao - estatico) / estatico) * 100 if estatico > 0 else None
+        resultado["variacao_percentual"] = round(percentual, 2) if percentual is not None and isfinite(percentual) else None
+        resultado["duracao_minutos"] = round(duracao / 60, 2)
+        resultado["base_minutos"] = round(estatico / 60, 2)
+    return resultado
 
 
 import argparse
