@@ -1,5 +1,7 @@
 # Estimativas de trânsito com Google Routes
 
+**Navegação** · [Rodar](#rodar) · [Uso](#uso) · [Google Maps](#google-maps) · [Código e estudo](docs/ENGENHARIA_REVERSA.md)
+
 Consulte durações de carro com e sem influência do trânsito e compare as estimativas.
 
 ## Rodar
@@ -41,3 +43,13 @@ Arquivos e entrada padrão JSON são limitados a 1 MB (1.000.000 bytes). Conteú
 ## Novo recurso
 
 Com `diagnostico: true`, inclui duração e base em minutos e variação percentual relativa à duração estática retornada pelo provedor. Se a base for zero ou a razão não representável, o percentual é nulo. Não cria estimativas próprias.
+
+## Código e roteiro de estudo
+
+Como testar a interpretação das respostas sem depender da API externa ou de uma credencial? O [guia de engenharia reversa](docs/ENGENHARIA_REVERSA.md) reúne o mapa dos módulos e uma pergunta técnica baseada no projeto.
+
+Mantido por [João Junior](https://github.com/juniordev830).
+
+## Privacidade das rotas
+
+Consulte [tratamento de localização](docs/PRIVACIDADE_LOCALIZACAO.md) antes de usar endereços reais ou publicar relatórios.
