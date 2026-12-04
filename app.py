@@ -105,12 +105,16 @@ def run(data):
         raise ValueError("A entrada deve ser um objeto JSON.")
     origem, destino = texto(data["origem"]), texto(data["destino"])
     fonte = texto(data["fonte"])
+    if fonte not in ("google", "demonstracao"):
+        raise ValueError("Escolha google ou demonstracao.")
+    diagnostico = data.get("diagnostico", False)
+    if type(diagnostico) is not bool:
+        raise ValueError("diagnostico deve ser booleano.")
+    link_maps = rota(origem, destino)
     if fonte == "google":
         resposta = consulta_google(origem, destino)
-    elif fonte == "demonstracao":
-        resposta = data["resposta_exemplo"]
     else:
-        raise ValueError("Escolha google ou demonstracao.")
+        resposta = data["resposta_exemplo"]
     if not isinstance(resposta, dict):
         raise ValueError("A resposta de rotas deve ser um objeto JSON.")
     rotas = resposta.get("routes", [])
@@ -126,10 +130,7 @@ def run(data):
             "diferenca_segundos": round(duracao - estatico, 9),
             "distancia_metros": inteiro(primeira.get("distanceMeters", 0)),
             "calculo_alternativo": resposta.get("fallbackInfo"),
-            "google_maps": rota(origem, destino)}
-    diagnostico = data.get("diagnostico", False)
-    if type(diagnostico) is not bool:
-        raise ValueError("diagnostico deve ser booleano.")
+            "google_maps": link_maps}
     if diagnostico:
         percentual = ((duracao - estatico) / estatico) * 100 if estatico > 0 else None
         resultado["variacao_percentual"] = round(percentual, 2) if percentual is not None and isfinite(percentual) else None

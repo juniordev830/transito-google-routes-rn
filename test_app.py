@@ -126,3 +126,36 @@ class JsonEstritoCliTest(unittest.TestCase):
         self.assertEqual(resultado.returncode, 2)
         self.assertIn("Campo JSON repetido", resultado.stderr)
         self.assertEqual(resultado.stdout, "")
+
+
+class ValidacaoAntesDaConsultaTest(unittest.TestCase):
+    def test_diagnostico_invalido_nao_envia_a_rota(self):
+        from unittest.mock import patch
+
+        dados = {"origem": "Origem fictícia", "destino": "Destino fictício",
+                 "fonte": "google", "diagnostico": "sim"}
+        resposta = {"routes": [{"duration": "90s", "staticDuration": "60s"}]}
+        with patch("app.consulta_google", return_value=resposta) as consulta:
+            with self.assertRaisesRegex(ValueError, "diagnostico deve ser booleano"):
+                run(dados)
+            consulta.assert_not_called()
+
+    def test_link_longo_demais_nao_envia_a_rota(self):
+        from unittest.mock import patch
+
+        dados = {"origem": "界" * 180, "destino": "岸" * 180, "fonte": "google"}
+        with patch("app.consulta_google") as consulta:
+            with self.assertRaisesRegex(ValueError, "limite do Google Maps"):
+                run(dados)
+            consulta.assert_not_called()
+
+    def test_rotas_validas_consultam_uma_vez(self):
+        from unittest.mock import patch
+
+        dados = {"origem": "Origem fictícia", "destino": "Destino fictício",
+                 "fonte": "google", "diagnostico": True}
+        resposta = {"routes": [{"duration": "90s", "staticDuration": "60s"}]}
+        with patch("app.consulta_google", return_value=resposta) as consulta:
+            relatorio = run(dados)
+        consulta.assert_called_once_with(dados["origem"], dados["destino"])
+        self.assertEqual(relatorio["variacao_percentual"], 50.0)
