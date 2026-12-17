@@ -6,11 +6,7 @@ Consulte durações de carro com e sem influência do trânsito e compare as est
 
 ## Arquitetura e GitDiagram
 
-<!-- gitdiagram:inicio -->
-[![GitDiagram — arquitetura interativa](https://gitdiagram.com/juniordev830/transito-google-routes-rn/diagram.png)](https://gitdiagram.com/juniordev830/transito-google-routes-rn)
-
-[Explorar arquitetura interativa no GitDiagram](https://gitdiagram.com/juniordev830/transito-google-routes-rn). A imagem acompanha a versão gerada no serviço; o Mermaid abaixo mantém um mapa local versionado.
-<!-- gitdiagram:fim -->
+Mapa de arquitetura no estilo GitDiagram, renderizado nativamente pelo GitHub.
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"primaryTextColor":"#17243b","lineColor":"#8a72aa","edgeLabelBackground":"#f4f0fa","tertiaryTextColor":"#17243b"},"flowchart":{"curve":"basis","nodeSpacing":24,"rankSpacing":36}}}%%
