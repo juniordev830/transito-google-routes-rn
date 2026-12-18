@@ -4,6 +4,36 @@
 
 Consulte durações de carro com e sem influência do trânsito e compare as estimativas.
 
+<!-- mapa-arquitetura: referencia-2026-12-17 -->
+## Mapa da arquitetura
+
+O exemplo usa estimativas fictícias. A consulta externa só ocorre quando a fonte `google` é escolhida; gerar o link do Maps não faz essa consulta.
+
+```mermaid
+flowchart TD
+  subgraph MAPA["Fluxo do projeto"]
+    A("Entrada JSON ou stdin<br/>app.py")
+    B("Validação e seleção da fonte<br/>app.py")
+    C("Estimativas fictícias<br/>app.py")
+    D("Google Routes API opcional<br/>consulta_google em app.py")
+    E("Relatório e link Maps<br/>run em app.py")
+    F("Exportação CSV<br/>relatorio_csv.py")
+    A -->|"lê"| B
+    B -->|"usa modo demonstração"| C
+    B -->|"consulta no modo Google"| D
+    C -->|"fornece estimativas"| E
+    D -->|"retorna durações"| E
+    E -->|"exporta sob demanda"| F
+  end
+  classDef componente fill:#f1f3ff,stroke:#8b80ad,color:#222440;
+  classDef resultado fill:#e6f4ea,stroke:#82a993,color:#20362b;
+  class A,B,C,D componente;
+  class E,F resultado;
+  style MAPA fill:#e4e8fb,stroke:#9b8cba,color:#232642;
+```
+
+Código e referência: [`app.py`](app.py) · [`relatorio_csv.py`](relatorio_csv.py) · [`docs/PRIVACIDADE_LOCALIZACAO.md`](docs/PRIVACIDADE_LOCALIZACAO.md).
+
 ## Rodar
 
 Python 3.10 ou mais recente. Cada execução lê um JSON local e imprime outro JSON no terminal.
