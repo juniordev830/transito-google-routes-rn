@@ -4,39 +4,35 @@
 
 Consulte durações de carro com e sem influência do trânsito e compare as estimativas.
 
-## Arquitetura e GitDiagram
+<!-- mapa-arquitetura: referencia-2026-12-17 -->
+## Mapa da arquitetura
 
-Mapa de arquitetura no estilo GitDiagram, renderizado nativamente pelo GitHub.
+O exemplo usa estimativas fictícias. A consulta externa só ocorre quando a fonte `google` é escolhida; gerar o link do Maps não faz essa consulta.
 
 ```mermaid
-%%{init: {"theme":"base","themeVariables":{"primaryTextColor":"#17243b","lineColor":"#8a72aa","edgeLabelBackground":"#f4f0fa","tertiaryTextColor":"#17243b"},"flowchart":{"curve":"basis","nodeSpacing":24,"rankSpacing":36}}}%%
 flowchart TD
-    subgraph A["ENTRADA E VALIDAÇÃO"]
-      Input["JSON local ou stdin"] --> CLI["CLI · app.py"]
-      CLI --> Mode{"Fonte selecionada"}
-    end
-    subgraph B["ESTIMATIVAS"]
-      Mode -->|demonstração| Demo["Dados fictícios"]
-      Mode -->|google| Google["Google Routes API"]
-      Demo --> Report["Relatório de duração e trânsito"]
-      Google --> Report
-    end
-    subgraph C["SAÍDAS"]
-      Report --> JSON["JSON no terminal"]
-      Report --> CSV["Exportação CSV"]
-      Report --> Maps["Link Google Maps"]
-    end
-    classDef blue fill:#e5edff,stroke:#7893c0,color:#17243b
-    classDef green fill:#e1f2e8,stroke:#6a9c80,color:#17243b
-    classDef peach fill:#faeadb,stroke:#b18b67,color:#17243b
-    classDef rose fill:#f6e2ee,stroke:#b483a4,color:#17243b
-    class Input,CLI,Mode blue
-    class Demo,Google,Report green
-    class JSON,CSV,Maps peach
-    style A fill:#dce7fa,stroke:#7893c0,color:#17243b
-    style B fill:#dceee5,stroke:#6a9c80,color:#17243b
-    style C fill:#f5e6d9,stroke:#b18b67,color:#17243b
+  subgraph MAPA["Fluxo do projeto"]
+    A("Entrada JSON ou stdin<br/>app.py")
+    B("Validação e seleção da fonte<br/>app.py")
+    C("Estimativas fictícias<br/>app.py")
+    D("Google Routes API opcional<br/>consulta_google em app.py")
+    E("Relatório e link Maps<br/>run em app.py")
+    F("Exportação CSV<br/>relatorio_csv.py")
+    A -->|"lê"| B
+    B -->|"usa modo demonstração"| C
+    B -->|"consulta no modo Google"| D
+    C -->|"fornece estimativas"| E
+    D -->|"retorna durações"| E
+    E -->|"exporta sob demanda"| F
+  end
+  classDef componente fill:#f1f3ff,stroke:#8b80ad,color:#222440;
+  classDef resultado fill:#e6f4ea,stroke:#82a993,color:#20362b;
+  class A,B,C,D componente;
+  class E,F resultado;
+  style MAPA fill:#e4e8fb,stroke:#9b8cba,color:#232642;
 ```
+
+Código e referência: [`app.py`](app.py) · [`relatorio_csv.py`](relatorio_csv.py) · [`docs/PRIVACIDADE_LOCALIZACAO.md`](docs/PRIVACIDADE_LOCALIZACAO.md).
 
 ## Rodar
 
