@@ -16,13 +16,13 @@ flowchart TD
     B("Validação e seleção da fonte<br/>app.py")
     C("Estimativas fictícias<br/>app.py")
     D("Google Routes API opcional<br/>consulta_google em app.py")
-    E("Relatório e link Maps<br/>run em app.py")
+    E("Métricas e resumo opcional<br/>run em app.py")
     F("Exportação CSV<br/>relatorio_csv.py")
     A -->|"lê"| B
     B -->|"usa modo demonstração"| C
     B -->|"consulta no modo Google"| D
     C -->|"fornece estimativas"| E
-    D -->|"retorna durações"| E
+    D -->|"valida resposta JSON"| E
     E -->|"exporta sob demanda"| F
   end
   classDef componente fill:#f1f3ff,stroke:#8b80ad,color:#222440;
@@ -30,6 +30,7 @@ flowchart TD
   class A,B,C,D componente;
   class E,F resultado;
   style MAPA fill:#e4e8fb,stroke:#9b8cba,color:#232642;
+  linkStyle default stroke:#51466e,stroke-width:2px;
 ```
 
 Código e referência: [`app.py`](app.py) · [`relatorio_csv.py`](relatorio_csv.py) · [`docs/PRIVACIDADE_LOCALIZACAO.md`](docs/PRIVACIDADE_LOCALIZACAO.md).
@@ -60,6 +61,19 @@ Versão inicial funcional por linha de comando, sem interface web. Usa apenas a 
 ## Exportação para planilha
 
 Use `python app.py exemplo.json --csv > relatorio.csv` para exportar a duração, a distância e o efeito do trânsito. O CSV usa ponto e vírgula, conserva a ordem do relatório e inclui o cabeçalho mesmo quando a seleção está vazia. O JSON continua sendo a saída padrão.
+
+Para compartilhar apenas métricas, rode `python app.py exemplo.json --resumo` ou
+`python app.py exemplo.json --resumo --csv`. O resumo omite o link de mapa e,
+em JSON, substitui os detalhes de `fallbackInfo` por um booleano indicando
+se houve informação de cálculo alternativo. O CSV omite a coluna de link.
+Não altera o arquivo original. **No modo google, os endereços continuam sendo
+enviados para o provedor**, com eventual faturamento; `--resumo` não é um modo
+offline. Para validar sem rede, use a fonte `demonstracao`.
+
+Respostas malformadas, chaves duplicadas, valores não finitos ou Unicode
+inválido são recusados antes da exportação, sem exibir o corpo do provedor.
+A entrada por caminho deve ser um arquivo regular de até 1 MB; pipes nomeados são
+recusados sem aguardar um escritor. Para entrada por pipe, use `-`.
 
 Também é possível encadear a ferramenta com outro comando usando `-` como entrada. Exemplo em um terminal Bash:
 
