@@ -6,13 +6,17 @@ from collections.abc import Mapping, Set
 def texto(value, max_chars=300):
     if not isinstance(value, str):
         raise ValueError("Use texto não vazio.")
+    if any(ord(character) < 32 or 127 <= ord(character) <= 159 for character in value):
+        raise ValueError("O texto não pode conter caracteres de controle.")
+    try:
+        value.encode("utf-8")
+    except UnicodeError:
+        raise ValueError("O texto deve usar Unicode válido.") from None
     normalized = value.strip()
     if not normalized:
         raise ValueError("Use texto não vazio.")
     if len(normalized) > max_chars:
         raise ValueError(f"Use texto com até {max_chars} caracteres.")
-    if any(ord(character) < 32 or ord(character) == 127 for character in normalized):
-        raise ValueError("O texto não pode conter caracteres de controle.")
     return normalized
 
 
@@ -46,7 +50,7 @@ def rota(origem, destino, modo="carro", paradas=(), evitar_pedagios=False):
     if len(pontos) > 3 or any("|" in parada for parada in pontos):
         raise ValueError("Use até 3 paradas por link e evite o caractere |.")
     if not isinstance(modo, str) or modo not in MODOS:
-        raise ValueError(f"Modo desconhecido: {modo}")
+        raise ValueError("Modo desconhecido.")
     if type(evitar_pedagios) is not bool:
         raise ValueError("evitar_pedagios deve ser verdadeiro ou falso.")
     params = {"origin": texto(origem), "destination": texto(destino), "travelmode": MODOS[modo]}
@@ -61,10 +65,17 @@ import os
 import re
 from math import isfinite
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request, HTTPRedirectHandler, build_opener
+from http.client import HTTPException
 
 MAX_RESPOSTA_BYTES = 1_000_000
 ENDPOINT = "https://routes.googleapis.com/directions/v2:computeRoutes"
+
+
+class SemRedirecionamento(HTTPRedirectHandler):
+    """Não reenvia credenciais ou requisições a outro destino."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def consulta_google(origem, destino, *, abrir=None):
@@ -72,6 +83,8 @@ def consulta_google(origem, destino, *, abrir=None):
     chave_api = os.environ.get("GOOGLE_MAPS_API_KEY", "").strip()
     if not chave_api:
         raise ValueError("Defina a variável GOOGLE_MAPS_API_KEY antes de consultar.")
+    if not chave_api.isascii() or any(ord(c) < 33 or ord(c) > 126 for c in chave_api):
+        raise ValueError("A chave de API possui formato inválido.")
     payload = {"origin": {"address": origem}, "destination": {"address": destino},
                "travelMode": "DRIVE", "routingPreference": "TRAFFIC_AWARE",
                "languageCode": "pt-BR", "regionCode": "BR"}
@@ -80,12 +93,12 @@ def consulta_google(origem, destino, *, abrir=None):
                                "X-Goog-FieldMask": "routes.duration,routes.staticDuration,routes.distanceMeters,fallbackInfo"})
     request.add_unredirected_header("X-Goog-Api-Key", chave_api)
     try:
-        with (abrir or urlopen)(request, timeout=15) as resposta:
+        with (abrir or build_opener(SemRedirecionamento()).open)(request, timeout=15) as resposta:
             corpo = resposta.read(MAX_RESPOSTA_BYTES + 1)
             if len(corpo) > MAX_RESPOSTA_BYTES:
                 raise ValueError("A resposta do Google Routes excede 1 MB.")
             try:
-                data = json.loads(corpo, object_pairs_hook=objeto_sem_campos_repetidos,
+                data = json.loads(corpo.decode("utf-8-sig"), object_pairs_hook=objeto_sem_campos_repetidos,
                                   parse_constant=rejeitar_constante_json)
                 validar_json_serializavel(data)
                 return data
@@ -93,7 +106,7 @@ def consulta_google(origem, destino, *, abrir=None):
                 raise ValueError("Resposta JSON inválida do Google Routes.") from None
     except HTTPError as exc:
         raise ValueError(f"Google Routes respondeu HTTP {exc.code}.") from None
-    except (URLError, TimeoutError):
+    except (URLError, OSError, HTTPException):
         raise ValueError("Falha de conexão com Google Routes.") from None
 
 
@@ -148,6 +161,8 @@ def run(data, *, resumo=False):
             "distancia_metros": inteiro(primeira.get("distanceMeters", 0)),
             "calculo_alternativo": fallback,
             "google_maps": link_maps}
+    if fonte == "google":
+        resultado["atribuicao"] = "Google Maps"
     if diagnostico:
         percentual = ((duracao - estatico) / estatico) * 100 if estatico > 0 else None
         resultado["variacao_percentual"] = round(percentual, 2) if percentual is not None and isfinite(percentual) else None
@@ -184,10 +199,14 @@ def rejeitar_constante_json(constante):
 
 @contextmanager
 def abrir_entrada_regular(caminho):
+    anterior = os.lstat(caminho)
+    if not stat.S_ISREG(anterior.st_mode):
+        raise OSError("A entrada deve ser um arquivo regular sem link simbólico final.")
     fd = os.open(caminho, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) |
-                 getattr(os, "O_BINARY", 0))
+                 getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        atual = os.fstat(fd)
+        if not stat.S_ISREG(atual.st_mode) or not os.path.samestat(anterior, atual):
             raise OSError("A entrada deve ser um arquivo regular.")
         with os.fdopen(fd, "rb", closefd=False) as arquivo:
             yield arquivo
@@ -201,6 +220,8 @@ def main():
     parser.add_argument("--csv", action="store_true", help="Exportar a duração, a distância e o efeito do trânsito em CSV")
     parser.add_argument("--resumo", action="store_true",
                         help="Omitir o link e os metadados do provedor; não impede consultas em modo google")
+    parser.add_argument("--permitir-google", action="store_true",
+                        help="Autoriza envio dos endereços ao Google Routes e eventual cobrança")
     args = parser.parse_args()
 
     try:
@@ -210,12 +231,14 @@ def main():
         if len(raw) > MAX_JSON_BYTES:
             raise ValueError("JSON excede o limite de 1 MB.")
         data = json.loads(
-            raw,
+            raw.decode("utf-8-sig"),
             object_pairs_hook=objeto_sem_campos_repetidos,
             parse_constant=rejeitar_constante_json,
         )
         if not isinstance(data, dict):
             raise ValueError("A entrada deve ser um objeto JSON.")
+        if texto(data.get("fonte")) == "google" and not args.permitir_google:
+            raise ValueError("Para consultar o Google e aceitar eventual cobrança, use --permitir-google.")
         result = run(data, resumo=args.resumo)
     except RecursionError:
         parser.exit(2, "O JSON tem níveis de aninhamento demais.\n")
