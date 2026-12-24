@@ -84,7 +84,13 @@ def consulta_google(origem, destino, *, abrir=None):
             corpo = resposta.read(MAX_RESPOSTA_BYTES + 1)
             if len(corpo) > MAX_RESPOSTA_BYTES:
                 raise ValueError("A resposta do Google Routes excede 1 MB.")
-            return json.loads(corpo)
+            try:
+                data = json.loads(corpo, object_pairs_hook=objeto_sem_campos_repetidos,
+                                  parse_constant=rejeitar_constante_json)
+                validar_json_serializavel(data)
+                return data
+            except (ValueError, UnicodeError, RecursionError):
+                raise ValueError("Resposta JSON inválida do Google Routes.") from None
     except HTTPError as exc:
         raise ValueError(f"Google Routes respondeu HTTP {exc.code}.") from None
     except (URLError, TimeoutError):
@@ -100,7 +106,14 @@ def segundos(duration):
     return value
 
 
-def run(data):
+def validar_json_serializavel(data):
+    try:
+        json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError, RecursionError):
+        raise ValueError("Resposta JSON inválida: valores ou Unicode inválidos.") from None
+
+
+def run(data, *, resumo=False):
     if not isinstance(data, dict):
         raise ValueError("A entrada deve ser um objeto JSON.")
     origem, destino = texto(data["origem"]), texto(data["destino"])
@@ -117,6 +130,10 @@ def run(data):
         resposta = data["resposta_exemplo"]
     if not isinstance(resposta, dict):
         raise ValueError("A resposta de rotas deve ser um objeto JSON.")
+    validar_json_serializavel(resposta)
+    fallback = resposta.get("fallbackInfo")
+    if fallback is not None and not isinstance(fallback, dict):
+        raise ValueError("fallbackInfo deve ser um objeto JSON ou nulo.")
     rotas = resposta.get("routes", [])
     if not isinstance(rotas, list):
         raise ValueError("A resposta deve conter uma lista de rotas.")
@@ -129,22 +146,25 @@ def run(data):
     resultado = {"fonte": fonte, "duracao_segundos": duracao, "base_segundos": estatico,
             "diferenca_segundos": round(duracao - estatico, 9),
             "distancia_metros": inteiro(primeira.get("distanceMeters", 0)),
-            "calculo_alternativo": resposta.get("fallbackInfo"),
+            "calculo_alternativo": fallback,
             "google_maps": link_maps}
     if diagnostico:
         percentual = ((duracao - estatico) / estatico) * 100 if estatico > 0 else None
         resultado["variacao_percentual"] = round(percentual, 2) if percentual is not None and isfinite(percentual) else None
         resultado["duracao_minutos"] = round(duracao / 60, 2)
         resultado["base_minutos"] = round(estatico / 60, 2)
+    if resumo:
+        resultado.pop("google_maps")
+        resultado["calculo_alternativo"] = fallback is not None
     return resultado
 
 
 import argparse
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import sys
+import stat
 from relatorio_csv import escrever_csv
 import json
-from pathlib import Path
 
 MAX_JSON_BYTES = 1_000_000
 
@@ -153,7 +173,7 @@ def objeto_sem_campos_repetidos(pares):
     objeto = {}
     for chave, valor in pares:
         if chave in objeto:
-            raise ValueError(f"Campo JSON repetido: {chave!r}.")
+            raise ValueError("Campo JSON repetido.")
         objeto[chave] = valor
     return objeto
 
@@ -162,14 +182,29 @@ def rejeitar_constante_json(constante):
     raise ValueError(f"Constante numérica inválida em JSON: {constante}.")
 
 
+@contextmanager
+def abrir_entrada_regular(caminho):
+    fd = os.open(caminho, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) |
+                 getattr(os, "O_BINARY", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("A entrada deve ser um arquivo regular.")
+        with os.fdopen(fd, "rb", closefd=False) as arquivo:
+            yield arquivo
+    finally:
+        os.close(fd)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("entrada", help="Arquivo JSON com os dados ou - para a entrada padrão")
     parser.add_argument("--csv", action="store_true", help="Exportar a duração, a distância e o efeito do trânsito em CSV")
+    parser.add_argument("--resumo", action="store_true",
+                        help="Omitir o link e os metadados do provedor; não impede consultas em modo google")
     args = parser.parse_args()
 
     try:
-        entrada = nullcontext(sys.stdin.buffer) if args.entrada == "-" else Path(args.entrada).open("rb")
+        entrada = nullcontext(sys.stdin.buffer) if args.entrada == "-" else abrir_entrada_regular(args.entrada)
         with entrada as source:
             raw = source.read(MAX_JSON_BYTES + 1)
         if len(raw) > MAX_JSON_BYTES:
@@ -181,15 +216,19 @@ def main():
         )
         if not isinstance(data, dict):
             raise ValueError("A entrada deve ser um objeto JSON.")
-        result = run(data)
+        result = run(data, resumo=args.resumo)
     except RecursionError:
         parser.exit(2, "O JSON tem níveis de aninhamento demais.\n")
-    except (KeyError, TypeError, ValueError, UnicodeError, OSError) as exc:
+    except OSError:
+        parser.exit(2, "Não foi possível ler o arquivo de entrada.\n")
+    except UnicodeError:
+        parser.exit(2, "Codificação JSON inválida.\n")
+    except (KeyError, TypeError, ValueError) as exc:
         parser.exit(2, f"Erro nos dados ou na execução: {exc}\n")
 
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     if args.csv:
-        escrever_csv(result, sys.stdout)
+        escrever_csv(result, sys.stdout, incluir_links=not args.resumo)
     else:
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
 
